@@ -15,6 +15,47 @@ from .base import BaseExtractTask
 
 console = Console()
 NON_EXTRACT_KEYS = ["icon", "breakingChange", "createdAt", "updatedAt"]
+SECRET_MASK = "**********"
+# Backstop for when a connector's spec (and its airbyte_secret markers) can't be
+# read: fields whose name looks like a credential are masked. Names are compared
+# in snake_case, so camelCase keys (apiKey, accessToken) match too.
+SECRET_NAME_PATTERN = re.compile(
+    r"password|passwd|passphrase|secret|private_key|ssh_key|jaas|certificate"
+    r"|credentials_json|service_account_info|connection_string"
+    r"|(^|_)(pwd|dsn|pat|jwt)$"
+    r"|(^|_)(api|access|account|client|auth|signing|encryption|consumer|hmac|ssl"
+    r"|tls|shared|master)_?keys?$"
+    r"|token(_key|_secret)?s?$"
+)
+# ...but not fields that name or locate a secret rather than hold it, or
+# pagination cursors.
+NOT_SECRET_NAME_PATTERN = re.compile(
+    r"_(name|id|arn|path|type|method|region|url)$|page_token|continuation_token"
+)
+# Values that are credentials whatever their field is called. Checked always.
+# Kept narrow: a masked value must be supplied again on load.
+SECRET_VALUE_PATTERN = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY"  # PEM, OpenSSH and PGP private keys
+    r"|^eyJ[\w-]+\.[\w-]+\.[\w-]+$"  # JWT
+    r"|://[^/\s:@]+:[^/\s@]+@"  # credentials in a URI: scheme://user:pass@host
+    # password=... in JDBC params, query strings and JAAS configs
+    r"|(^|[\s?&;,])(password|passwd|pwd|secret|api_?key|access_token|token)"
+    r"=[^\s&;,]",
+    re.IGNORECASE,
+)
+# JSON-schema keywords whose children describe the same field as their parent.
+SCHEMA_COMBINATORS = ("items", "oneOf", "anyOf", "allOf", "additionalProperties")
+
+
+def _snake_case(name):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(name)).lower()
+
+
+def _secret_by_name(name):
+    name = _snake_case(name)
+    return bool(SECRET_NAME_PATTERN.search(name)) and not (
+        NOT_SECRET_NAME_PATTERN.search(name)
+    )
 
 
 class AirbyteExtractorException(DbtCovesException):
@@ -134,143 +175,163 @@ class ExtractAirbyteTask(BaseExtractTask):
     def dbt_packages_exist(self, dbt_project_path):
         return glob.glob(f"{str(dbt_project_path)}/dbt_packages")
 
-    def _get_definition_id_by_connector_type(self, connector_type, definitions):
+    def _find_definition(self, connector, definitions, obj_type):
         """
-        Find a connector definition ID by matching the connector type string
-        (e.g. "postgres") against the docker repository name (e.g. "airbyte/source-postgres").
+        Find the connector's definition: by the definitionId Airbyte returns with
+        the source/destination, else by matching its type (e.g. "postgres")
+        against the docker repository (e.g. "airbyte/source-postgres").
         """
+        definition_id = connector.get("definitionId")
+        connector_type = connector.get(f"{obj_type}Type", "")
         for definition in definitions:
-            repo = definition.get("dockerRepository", "")
-            repo_suffix = repo.split("/")[-1]  # e.g. "source-postgres"
-            expected = f"source-{connector_type}"
-            if (
-                repo_suffix == expected
-                or repo_suffix == f"destination-{connector_type}"
+            ids = (
+                definition.get("id"),
+                definition.get(f"{obj_type}DefinitionId"),
+            )
+            if definition_id and definition_id in ids:
+                return definition
+        for definition in definitions:
+            repo_suffix = definition.get("dockerRepository", "").split("/")[-1]
+            if repo_suffix == f"{obj_type}-{connector_type}" or (
+                definition.get("connectorType") == connector_type
             ):
-                def_id = definition.get("sourceDefinitionId") or definition.get(
-                    "destinationDefinitionId"
-                )
-                return def_id
-            # Also try a direct connectorType field if the API provides one
-            if definition.get("connectorType") == connector_type:
-                return definition.get("sourceDefinitionId") or definition.get(
-                    "destinationDefinitionId"
-                )
+                return definition
         return None
 
-    def _get_airbyte_destination_definition_spec(self, destination_type):
-        definition_id = self._get_definition_id_by_connector_type(
-            destination_type, self.airbyte_api.destination_definitions
+    def _prepare_connector(self, connector, obj_type):
+        """Mask the connector's secrets and record its connector version."""
+        definitions = getattr(self.airbyte_api, f"{obj_type}_definitions")
+        definition = self._find_definition(connector, definitions, obj_type)
+        definition_id = connector.get("definitionId") or (
+            definition
+            and (definition.get("id") or definition.get(f"{obj_type}DefinitionId"))
         )
+        spec = getattr(self.airbyte_api, f"get_{obj_type}_spec")(definition_id)
+        reason = self.airbyte_api.spec_errors.get((obj_type, definition_id))
         if not definition_id:
-            return None
-        return self.airbyte_api.get_destination_spec(definition_id)
-
-    def _get_airbyte_source_definition_spec(self, source_type):
-        definition_id = self._get_definition_id_by_connector_type(
-            source_type, self.airbyte_api.source_definitions
+            reason = "no connector definition found"
+        connector["configuration"] = self._mask_secrets(
+            connector.get("configuration", {}),
+            spec,
+            f"{obj_type} {connector.get('name')!r}",
+            reason,
         )
-        if not definition_id:
-            return None
-        return self.airbyte_api.get_source_spec(definition_id)
+        connector["connectorVersion"] = (
+            definition.get("dockerImageTag", "unknown") if definition else "unknown"
+        )
+        return connector
 
     def _get_airbyte_destination_from_id(self, destination_id):
         """Get the complete Destination object from its ID."""
         for destination in self.airbyte_api.destinations_list:
             if destination["destinationId"] == destination_id:
-                destination_type = destination.get("destinationType", "")
-                spec = self._get_airbyte_destination_definition_spec(destination_type)
-
-                # We may or may not get secrets information from Airbyte.
-                if spec:
-                    airbyte_secret_fields = (
-                        self._get_airbyte_secret_fields_for_definition(spec)
-                    )
-                    destination["configuration"] = (
-                        self._hide_configuration_secret_fields(
-                            destination.get("configuration", {}), airbyte_secret_fields
-                        )
-                    )
-
-                destination["connectorVersion"] = self._get_connector_version(
-                    destination_type,
-                    self.airbyte_api.destination_definitions,
-                    "destination",
-                )
-                return destination
+                return self._prepare_connector(destination, "destination")
 
         raise AirbyteExtractorException(
             "Airbyte extract error: there is no Airbyte"
             f"Destination for id [red]{destination_id}[/red]"
         )
 
-    def _get_connector_version(self, connector_type, definitions, obj_type):
-        """
-        Look up dockerImageTag from the definitions list by matching connector type
-        against the docker repository name, if any.
-        """
-        for definition in definitions:
-            repo = definition.get("dockerRepository", "")
-            repo_suffix = repo.split("/")[-1]
-            expected_suffix = f"{obj_type}-{connector_type}"
-            if repo_suffix == expected_suffix:
-                return definition.get("dockerImageTag", "unknown")
-            if definition.get("connectorType") == connector_type:
-                return definition.get("dockerImageTag", "unknown")
-        return "unknown"
-
     def _get_airbyte_source_from_id(self, source_id):
         """Get the complete Source object from its ID."""
         for source in self.airbyte_api.sources_list:
             if source["sourceId"] == source_id:
-                source_type = source.get("sourceType", "")
-                spec = self._get_airbyte_source_definition_spec(source_type)
-
-                # Try to get secrets information, if there is any.
-                if spec:
-                    airbyte_secret_fields = (
-                        self._get_airbyte_secret_fields_for_definition(spec)
-                    )
-                    source["configuration"] = self._hide_configuration_secret_fields(
-                        source.get("configuration", {}), airbyte_secret_fields
-                    )
-
-                source["connectorVersion"] = self._get_connector_version(
-                    source_type, self.airbyte_api.source_definitions, "source"
-                )
-                return source
+                return self._prepare_connector(source, "source")
 
         raise AirbyteExtractorException(
             f"Airbyte extract error: there is no Airbyte Source for id [red]{source_id}[/red]"
         )
 
-    def _hide_configuration_secret_fields(self, configuration, airbyte_secret_fields):
-        for k, v in configuration.items():
-            if isinstance(v, dict):
-                self._hide_configuration_secret_fields(v, airbyte_secret_fields)
-            elif k in airbyte_secret_fields:
-                configuration[k] = "**********"
+    def _mask_secrets(self, configuration, spec, label, reason=None):
+        """
+        Replace secret values with SECRET_MASK. Airbyte already masks the fields
+        its spec marks as secret; this makes sure nothing slips through.
+
+        With a spec, the fields it marks with airbyte_secret are masked. Without
+        one, fields are masked by name instead and a warning is printed. Either
+        way, values that look like credentials (private keys, JWTs,
+        "password=...") are masked.
+        """
+        secret_fields = (
+            self._get_airbyte_secret_fields_for_definition(spec) if spec else None
+        )
+        warned = self.__dict__.setdefault("_warned_by_name", set())
+        if secret_fields is None and label not in warned:
+            warned.add(label)
+            console.print(
+                f"[yellow]Warning:[/yellow] couldn't read the connector spec for "
+                f"{label}{f' ({reason})' if reason else ''}, so secrets are masked "
+                "by field name (password, token, "
+                "secret, ...). Review the extracted file for credentials before "
+                "committing it."
+            )
+        return self._hide_configuration_secret_fields(configuration, secret_fields)
+
+    def _hide_configuration_secret_fields(self, configuration, secret_fields=None):
+        """
+        Mask secrets in place. secret_fields: field names from the connector spec,
+        or None to match field names against SECRET_NAME_PATTERN.
+        """
+
+        def is_secret_field(key):
+            if secret_fields is not None:
+                return key in secret_fields
+            return _secret_by_name(key)
+
+        def mask(value):
+            # Nothing to hide in an unset value or a flag.
+            if value in (None, "", [], {}) or isinstance(value, bool):
+                return value
+            return SECRET_MASK
+
+        def walk(node):
+            items = node.items() if isinstance(node, dict) else enumerate(node)
+            for k, v in list(items):
+                if isinstance(node, dict) and is_secret_field(k):
+                    # A spec marks the whole value secret, whatever its type. A
+                    # name match on an object is too coarse, so look inside it.
+                    if isinstance(v, dict) and secret_fields is None:
+                        walk(v)
+                    else:
+                        node[k] = mask(v)
+                elif isinstance(v, list) and any(
+                    isinstance(i, str) and SECRET_VALUE_PATTERN.search(i) for i in v
+                ):
+                    # Mask the whole list: load restores masks by field name.
+                    node[k] = SECRET_MASK
+                elif isinstance(v, (dict, list)):
+                    walk(v)
+                elif isinstance(v, str) and SECRET_VALUE_PATTERN.search(v):
+                    node[k] = SECRET_MASK
+
+        walk(configuration)
         return configuration
 
-    def _get_airbyte_secret_fields_for_definition(
-        self, definition, dict_name=None, secret_fields=[]
-    ):
-        try:
-            for k, v in definition.items():
-                if isinstance(v, dict):
-                    self._get_airbyte_secret_fields_for_definition(v, k, secret_fields)
-                else:
-                    if "airbyte_secret" in str(k):
-                        if (
-                            bool(definition["airbyte_secret"])
-                            and dict_name not in secret_fields
-                        ):
-                            secret_fields.append(dict_name)
-            return secret_fields
-        except KeyError as e:
-            raise AirbyteExtractorException(
-                f"There was an error searching secret fields for definition: {e}"
-            )
+    def _get_airbyte_secret_fields_for_definition(self, definition):
+        """
+        Names of the properties a connector spec marks with airbyte_secret,
+        including those under oneOf/anyOf/allOf, array items and nested objects.
+        """
+        secret_fields = set()
+
+        def walk(node, name):
+            if isinstance(node, list):
+                for item in node:
+                    walk(item, name)
+                return
+            if not isinstance(node, dict):
+                return
+            if name and node.get("airbyte_secret") in (True, "true", "True"):
+                secret_fields.add(name)
+            for k, v in node.items():
+                if k == "properties" and isinstance(v, dict):
+                    for prop, sub in v.items():
+                        walk(sub, prop)
+                elif k in SCHEMA_COMBINATORS:
+                    walk(v, name)
+
+        walk(definition.get("connectionSpecification", definition), None)
+        return secret_fields
 
     def _remove_unnecessary_fields(self, json_object):
         json_copy = json_object.copy()

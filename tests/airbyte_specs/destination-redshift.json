@@ -1,0 +1,356 @@
+{
+  "dockerImageTag": "4.0.12",
+  "connectionSpecification": {
+    "type": "object",
+    "title": "Redshift Destination Spec",
+    "groups": [
+      {
+        "id": "connection",
+        "title": "Connection"
+      },
+      {
+        "id": "advanced",
+        "title": "Advanced"
+      }
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "required": [
+      "host",
+      "port",
+      "username",
+      "password",
+      "database",
+      "schema"
+    ],
+    "properties": {
+      "host": {
+        "type": "string",
+        "group": "connection",
+        "order": 1,
+        "title": "Host",
+        "pattern": "^[^\\s/?#]+\\.redshift(-serverless)?\\.amazonaws\\.com$",
+        "examples": [
+          "my-cluster.abc123xyz.us-east-1.redshift.amazonaws.com"
+        ],
+        "description": "Enter your Redshift Cluster Endpoint (must include the cluster-id, region and end with .redshift.amazonaws.com)",
+        "pattern_descriptor": "{cluster-id}.{random}.{region}.redshift.amazonaws.com"
+      },
+      "port": {
+        "type": "integer",
+        "group": "connection",
+        "order": 2,
+        "title": "Port",
+        "default": 5439,
+        "maximum": 65536,
+        "minimum": 0,
+        "examples": [
+          "5439"
+        ],
+        "description": "Enter your Database Port"
+      },
+      "schema": {
+        "type": "string",
+        "group": "connection",
+        "order": 6,
+        "title": "Default Schema",
+        "default": "public",
+        "examples": [
+          "public"
+        ],
+        "description": "Enter the name of the default <a href=\"https://docs.aws.amazon.com/redshift/latest/dg/r_Schemas_and_tables.html\">schema</a> tables are written to if the source does not specify a namespace. Unless specifically configured, the usual value for this field is \"public\"."
+      },
+      "database": {
+        "type": "string",
+        "group": "connection",
+        "order": 5,
+        "title": "Database",
+        "examples": [
+          "airbyte_database"
+        ],
+        "description": "Enter the name of the <a href=\"https://docs.aws.amazon.com/redshift/latest/dg/r_CREATE_DATABASE.html\">database</a> you want to sync data into"
+      },
+      "password": {
+        "type": "string",
+        "group": "connection",
+        "order": 4,
+        "title": "Password",
+        "description": "Enter the password associated with the username.",
+        "airbyte_secret": true
+      },
+      "username": {
+        "type": "string",
+        "group": "connection",
+        "order": 3,
+        "title": "Username",
+        "examples": [
+          "airbyte_user"
+        ],
+        "description": "Enter the name of the user you want to use to access the database"
+      },
+      "drop_cascade": {
+        "type": "boolean",
+        "group": "connection",
+        "order": 8,
+        "title": "Drop tables and columns with CASCADE. (WARNING! Risk of unrecoverable data loss)",
+        "default": false,
+        "description": "WARNING! This will delete all data in all dependent objects (views, etc.) including during schema evolution of columns. Use with caution. This option is intended for usecases which can easily rebuild the dependent objects."
+      },
+      "tunnel_method": {
+        "type": "object",
+        "group": "connection",
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "No Tunnel",
+            "required": [
+              "tunnel_method"
+            ],
+            "properties": {
+              "tunnel_method": {
+                "enum": [
+                  "NO_TUNNEL"
+                ],
+                "type": "string",
+                "default": "NO_TUNNEL"
+              }
+            },
+            "description": "No ssh tunnel needed to connect to database",
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "title": "SSH Key Authentication",
+            "required": [
+              "tunnel_method",
+              "tunnel_host",
+              "tunnel_port",
+              "tunnel_user",
+              "ssh_key"
+            ],
+            "properties": {
+              "ssh_key": {
+                "type": "string",
+                "order": 4,
+                "title": "SSH Private Key",
+                "multiline": true,
+                "description": "OS-level user account ssh key credentials in RSA PEM format ( created with ssh-keygen -t rsa -m PEM -f myuser_rsa )",
+                "airbyte_secret": true
+              },
+              "tunnel_host": {
+                "type": "string",
+                "order": 1,
+                "title": "SSH Tunnel Jump Server Host",
+                "description": "Hostname of the jump server host that allows inbound ssh tunnel."
+              },
+              "tunnel_port": {
+                "type": "integer",
+                "order": 2,
+                "title": "SSH Connection Port",
+                "default": 22,
+                "maximum": 65536,
+                "minimum": 0,
+                "description": "Port on the proxy/jump server that accepts inbound ssh connections."
+              },
+              "tunnel_user": {
+                "type": "string",
+                "order": 3,
+                "title": "SSH Login Username",
+                "description": "OS-level username for logging into the jump server host"
+              },
+              "tunnel_method": {
+                "enum": [
+                  "SSH_KEY_AUTH"
+                ],
+                "type": "string",
+                "default": "SSH_KEY_AUTH"
+              }
+            },
+            "description": "Connect through a jump server tunnel host using username and ssh key",
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "title": "Password Authentication",
+            "required": [
+              "tunnel_method",
+              "tunnel_host",
+              "tunnel_port",
+              "tunnel_user",
+              "tunnel_user_password"
+            ],
+            "properties": {
+              "tunnel_host": {
+                "type": "string",
+                "order": 1,
+                "title": "SSH Tunnel Jump Server Host",
+                "description": "Hostname of the jump server host that allows inbound ssh tunnel."
+              },
+              "tunnel_port": {
+                "type": "integer",
+                "order": 2,
+                "title": "SSH Connection Port",
+                "default": 22,
+                "maximum": 65536,
+                "minimum": 0,
+                "description": "Port on the proxy/jump server that accepts inbound ssh connections."
+              },
+              "tunnel_user": {
+                "type": "string",
+                "order": 3,
+                "title": "SSH Login Username",
+                "description": "OS-level username for logging into the jump server host"
+              },
+              "tunnel_method": {
+                "enum": [
+                  "SSH_PASSWORD_AUTH"
+                ],
+                "type": "string",
+                "default": "SSH_PASSWORD_AUTH"
+              },
+              "tunnel_user_password": {
+                "type": "string",
+                "order": 4,
+                "title": "Password",
+                "description": "OS-level password for logging into the jump server host",
+                "airbyte_secret": true
+              }
+            },
+            "description": "Connect through a jump server tunnel host using username and password authentication",
+            "additionalProperties": true
+          }
+        ],
+        "order": 10,
+        "title": "SSH Tunnel Method",
+        "description": "Whether to initiate an SSH tunnel before connecting to the database, and if so, which kind of authentication to use."
+      },
+      "jdbc_url_params": {
+        "type": "string",
+        "group": "connection",
+        "order": 7,
+        "title": "JDBC URL Params",
+        "description": "Enter the additional properties to pass to the JDBC URL string when connecting to the database (formatted as key=value pairs separated by the symbol &). Example: key1=value1&key2=value2&key3=value3"
+      },
+      "uploading_method": {
+        "type": "object",
+        "group": "connection",
+        "order": 9,
+        "title": "Uploading Method",
+        "required": [
+          "method",
+          "s3_bucket_name",
+          "s3_bucket_region",
+          "access_key_id",
+          "secret_access_key"
+        ],
+        "properties": {
+          "method": {
+            "enum": [
+              "S3 Staging"
+            ],
+            "type": "string",
+            "default": "S3 Staging"
+          },
+          "access_key_id": {
+            "type": "string",
+            "order": 3,
+            "title": "S3 Access Key Id",
+            "description": "This ID grants access to the above S3 staging bucket. Airbyte requires Read and Write permissions to the given bucket. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key.",
+            "airbyte_secret": true
+          },
+          "s3_bucket_name": {
+            "type": "string",
+            "order": 0,
+            "title": "S3 Bucket Name",
+            "examples": [
+              "airbyte.staging"
+            ],
+            "description": "\"Enter the name of the <a href=\\\"https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html\\\">staging S3 bucket</a>."
+          },
+          "s3_bucket_path": {
+            "type": "string",
+            "order": 1,
+            "title": "S3 Bucket Path",
+            "examples": [
+              "data_sync/test"
+            ],
+            "description": "The directory under the S3 bucket where data will be written. If not provided, then defaults to the root directory. See <a href=\"https://docs.aws.amazon.com/prescriptive-guidance/latest/defining-bucket-names-data-lakes/faq.html#:~:text=be%20globally%20unique.-,For%20S3%20bucket%20paths,-%2C%20you%20can%20use\">path's name recommendations</a> for more details."
+          },
+          "s3_bucket_region": {
+            "enum": [
+              "",
+              "af-south-1",
+              "ap-east-1",
+              "ap-northeast-1",
+              "ap-northeast-2",
+              "ap-northeast-3",
+              "ap-south-1",
+              "ap-south-2",
+              "ap-southeast-1",
+              "ap-southeast-2",
+              "ap-southeast-3",
+              "ap-southeast-4",
+              "ca-central-1",
+              "ca-west-1",
+              "cn-north-1",
+              "cn-northwest-1",
+              "eu-central-1",
+              "eu-central-2",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2",
+              "eu-west-1",
+              "eu-west-2",
+              "eu-west-3",
+              "il-central-1",
+              "me-central-1",
+              "me-south-1",
+              "sa-east-1",
+              "us-east-1",
+              "us-east-2",
+              "us-gov-east-1",
+              "us-gov-west-1",
+              "us-west-1",
+              "us-west-2"
+            ],
+            "type": "string",
+            "order": 2,
+            "title": "S3 Bucket Region",
+            "default": "",
+            "description": "Enter the region of the S3 staging bucket"
+          },
+          "file_name_pattern": {
+            "type": "string",
+            "order": 5,
+            "title": "S3 Filename pattern",
+            "examples": [
+              "{date}",
+              "{date:yyyy_MM}",
+              "{timestamp}",
+              "{part_number}",
+              "{sync_id}"
+            ],
+            "description": "The pattern allows you to set the file-name format for the S3 staging file(s)"
+          },
+          "secret_access_key": {
+            "type": "string",
+            "order": 4,
+            "title": "S3 Secret Access Key",
+            "description": "The corresponding secret to the above access key id. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key.",
+            "airbyte_secret": true
+          },
+          "purge_staging_data": {
+            "type": "boolean",
+            "order": 6,
+            "title": "Purge Staging Files and Tables",
+            "default": true,
+            "description": "Whether to delete the staging files from S3 after completing the sync. See <a href=\"https://docs.airbyte.com/integrations/destinations/redshift/#:~:text=the%20root%20directory.-,Purge%20Staging%20Data,-Whether%20to%20delete\"> docs</a> for details."
+          }
+        },
+        "description": "The way data will be uploaded to Redshift.",
+        "display_type": "radio",
+        "additionalProperties": true
+      }
+    },
+    "additionalProperties": true
+  }
+}

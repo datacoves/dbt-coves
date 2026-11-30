@@ -6,6 +6,10 @@ dbt-coves extract airbyte
 
 Extracts the configuration from your Airbyte sources, connections and destinations (excluding credentials) and stores it in the specified folder. The main goal of this feature is to keep track of the configuration changes in your git repo, and rollback to a specific version when needed.
 
+Credentials are replaced with `**********`. Airbyte already masks the fields a connector's spec marks as `airbyte_secret`, and dbt-coves masks them again using the spec it reads from Airbyte's config API (`/api/v1`). It also masks any value that looks like a credential: private keys, JWTs, `user:password@` in URIs, and parameters such as `password=...` or `token=...` (in JDBC parameters, query strings or JAAS configs). A list containing such a value is masked as a whole.
+
+If the spec can't be read (for example, the config API isn't reachable), dbt-coves prints a warning and masks fields by name instead (`password`, `secret`, `token`, `api_key`, `private_key`, `ssh_key`, ...). In that case, review the extracted files for credentials before committing them. `dbt-coves load airbyte` needs a secret value for every masked field.
+
 Full usage example:
 
 ```console

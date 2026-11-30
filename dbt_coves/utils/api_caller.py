@@ -61,8 +61,8 @@ class FivetranApiCallerException(DbtCovesException):
 
 class AirbyteApiCaller:
     """
-    API caller for Airbyte's public REST API (/api/public/v1).
-    Replaces the old internal config API (/api/v1) which used POST for all operations.
+    API caller for Airbyte's public REST API (/api/public/v1). Connector specs,
+    which the public API doesn't serve, are read from the config API (/api/v1).
     """
 
     def __init__(self, api_host, api_port=None, api_key=None):
@@ -70,6 +70,10 @@ class AirbyteApiCaller:
         if api_port:
             host = f"{host}:{api_port}"
         self.base_url = f"{host}/api/public/v1"
+        # The public API has no connector specs; the config API (/api/v1) does.
+        self.config_api_url = f"{host}/api/v1"
+        self._specs = {}
+        self.spec_errors = {}
         self.headers = {
             "accept": "application/json",
             "content-type": "application/json",
@@ -96,7 +100,7 @@ class AirbyteApiCaller:
             )
         self.load_definitions()
 
-    def _request(self, method, path, body=None, params=None, timeout=None):
+    def _request(self, method, path, body=None, params=None, timeout=300):
         url = f"{self.base_url}/{path.lstrip('/')}"
         response = requests.request(
             method,
@@ -126,56 +130,90 @@ class AirbyteApiCaller:
         results = []
         limit = 100
         offset = 0
+        previous = None
         while True:
             page = self._request(
                 "GET", resource, params={"limit": limit, "offset": offset, **params}
             )
             data = page.get("data", [])
-            results.extend(data)
-            if len(data) < limit:
+            # An endpoint that ignores limit/offset returns the same page again.
+            if data == previous:
                 break
+            results.extend(data)
+            # Fewer than `limit` is the last page; more means the endpoint
+            # ignores pagination and has returned everything at once.
+            if len(data) != limit:
+                break
+            previous = data
             offset += limit
         return results
 
     def load_definitions(self):
         """
-        Fetch connector definitions (used for version checking and secret field discovery).
-        Non-fatal: some Airbyte versions don't expose this endpoint in the public API.
+        Fetch connector definitions (used for connector versions). Non-fatal.
         """
         self.source_definitions = []
         self.destination_definitions = []
         try:
-            self.source_definitions = self._get_all(
-                "connector_definitions/sources", workspaceId=self.workspace_id
+            self.source_definitions = self._get_definitions(
+                f"workspaces/{self.workspace_id}/definitions/sources"
             )
-            self.destination_definitions = self._get_all(
-                "connector_definitions/destinations", workspaceId=self.workspace_id
+            self.destination_definitions = self._get_definitions(
+                f"workspaces/{self.workspace_id}/definitions/destinations"
             )
-        except AirbyteApiCallerException:
-            # Silently don't worry about it for now.
-            pass
-            # console.print(
-            #     f"[yellow]Warning:[/yellow] Could not load connector definitions ({e}). "
-            #     "Connector version checking and secret masking will be skipped."
-            # )
+        except AirbyteApiCallerException as e:
+            console.print(
+                f"[yellow]Warning:[/yellow] Could not load connector definitions "
+                f"({e}). Connector versions will be 'unknown'."
+            )
+
+    def _get_definitions(self, path):
+        # Not paginated: returns every definition in one response.
+        page = self._request("GET", path)
+        return (page or {}).get("data", [])
 
     def get_source_spec(self, definition_id):
-        """Fetch connector spec (including airbyte_secret markers) for a source definition."""
-        try:
-            return self._request(
-                "GET", f"connector_definitions/sources/{definition_id}"
-            )
-        except AirbyteApiCallerException:
-            return None
+        """Connector spec (with airbyte_secret markers) for a source definition."""
+        return self._get_spec("source", definition_id)
 
     def get_destination_spec(self, definition_id):
-        """Fetch connector spec for a destination definition."""
-        try:
-            return self._request(
-                "GET", f"connector_definitions/destinations/{definition_id}"
-            )
-        except AirbyteApiCallerException:
+        """Connector spec (with airbyte_secret markers) for a destination definition."""
+        return self._get_spec("destination", definition_id)
+
+    def _get_spec(self, kind, definition_id):
+        """
+        Read the spec from the config API. Returns None when it can't be read;
+        the reason is kept in spec_errors for the caller's warning.
+        """
+        if not definition_id:
             return None
+        key = (kind, definition_id)
+        if key not in self._specs:
+            try:
+                response = requests.post(
+                    f"{self.config_api_url}/{kind}_definition_specifications/get",
+                    json={
+                        f"{kind}DefinitionId": definition_id,
+                        "workspaceId": self.workspace_id,
+                    },
+                    headers=self.headers,
+                    timeout=60,
+                )
+                if response.status_code == 200:
+                    spec = response.json()
+                else:
+                    self.spec_errors[key] = f"HTTP {response.status_code}"
+                    spec = None
+            except (RequestException, ValueError) as e:
+                self.spec_errors[key] = type(e).__name__
+                spec = None
+            if spec is not None and (
+                not isinstance(spec, dict) or "connectionSpecification" not in spec
+            ):
+                self.spec_errors[key] = "response has no connectionSpecification"
+                spec = None
+            self._specs[key] = spec
+        return self._specs[key]
 
     # Source CRUD
     def create_source(self, body):
