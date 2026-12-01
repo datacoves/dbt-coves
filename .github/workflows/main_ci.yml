@@ -3,6 +3,9 @@ name: Build, Test, Report Coverage
 on:
   workflow_dispatch:
   pull_request:
+  # Runs on main give Codecov the base coverage that PRs are compared against.
+  push:
+    branches: [main]
 
 jobs:
   build:
@@ -44,6 +47,10 @@ jobs:
 
       - name: run Pre-Commit
         uses: pre-commit/action@v3.0.0
+        env:
+          # Guards local commits/pushes; on a push-to-main run the checkout is
+          # on main, so the hook would always fail here.
+          SKIP: prevent-push-to-main
 
       - name: Install Dependencies using uv
         run: uv sync --group test --python 3.12

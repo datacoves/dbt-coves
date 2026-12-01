@@ -1,0 +1,252 @@
+{
+  "dockerImageTag": "5.2.0",
+  "connectionSpecification": {
+    "type": "object",
+    "title": "Snowflake Specification",
+    "groups": [
+      {
+        "id": "connection",
+        "title": "Connection"
+      },
+      {
+        "id": "sync_behavior",
+        "title": "Sync Behavior"
+      },
+      {
+        "id": "advanced",
+        "title": "Advanced"
+      }
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "required": [
+      "host",
+      "role",
+      "warehouse",
+      "database",
+      "schema",
+      "username"
+    ],
+    "properties": {
+      "host": {
+        "type": "string",
+        "group": "connection",
+        "order": 0,
+        "title": "Host",
+        "pattern": "^(http(s)?:\\/\\/)?([^./?#]+\\.)+[^./?#]+$",
+        "examples": [
+          "accountname.us-east-2.aws.snowflakecomputing.com",
+          "accountname.snowflakecomputing.com"
+        ],
+        "description": "Enter your Snowflake account's <a href=\"https://docs.snowflake.com/en/user-guide/admin-account-identifier.html#using-an-account-locator-as-an-identifier\">locator</a> (in the format <account_locator>.<region>.<cloud>.snowflakecomputing.com)",
+        "pattern_descriptor": "{account_name}.snowflakecomputing.com or {accountname}.{aws_location}.aws.snowflakecomputing.com"
+      },
+      "role": {
+        "type": "string",
+        "group": "connection",
+        "order": 1,
+        "title": "Role",
+        "examples": [
+          "AIRBYTE_ROLE"
+        ],
+        "description": "Enter the <a href=\"https://docs.snowflake.com/en/user-guide/security-access-control-overview.html#roles\">role</a> that you want to use to access Snowflake"
+      },
+      "schema": {
+        "type": "string",
+        "group": "connection",
+        "order": 4,
+        "title": "Default Schema",
+        "examples": [
+          "AIRBYTE_SCHEMA"
+        ],
+        "description": "Enter the name of the default <a href=\"https://docs.snowflake.com/en/sql-reference/ddl-database.html#database-schema-share-ddl\">schema</a>"
+      },
+      "database": {
+        "type": "string",
+        "group": "connection",
+        "order": 3,
+        "title": "Database",
+        "examples": [
+          "AIRBYTE_DATABASE"
+        ],
+        "description": "Enter the name of the <a href=\"https://docs.snowflake.com/en/sql-reference/ddl-database.html#database-schema-share-ddl\">database</a> you want to sync data into"
+      },
+      "username": {
+        "type": "string",
+        "group": "connection",
+        "order": 5,
+        "title": "Username",
+        "examples": [
+          "AIRBYTE_USER"
+        ],
+        "description": "Enter the name of the user you want to use to access the database"
+      },
+      "warehouse": {
+        "type": "string",
+        "group": "connection",
+        "order": 2,
+        "title": "Warehouse",
+        "examples": [
+          "AIRBYTE_WAREHOUSE"
+        ],
+        "description": "Enter the name of the <a href=\"https://docs.snowflake.com/en/user-guide/warehouses-overview.html#overview-of-warehouses\">warehouse</a> that you want to use as a compute cluster"
+      },
+      "trim_space": {
+        "type": "boolean",
+        "group": "advanced",
+        "order": 9,
+        "title": "Trim Whitespace from String Fields",
+        "default": true,
+        "description": "Whether Snowflake should trim leading and trailing whitespace from fields during data loading. Disable this option if your data contains meaningful leading or trailing whitespace in string fields that should be preserved."
+      },
+      "credentials": {
+        "type": "object",
+        "group": "connection",
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "Key Pair Authentication",
+            "required": [
+              "auth_type",
+              "private_key"
+            ],
+            "properties": {
+              "auth_type": {
+                "enum": [
+                  "Key Pair Authentication"
+                ],
+                "type": "string",
+                "default": "Key Pair Authentication"
+              },
+              "private_key": {
+                "type": "string",
+                "order": 0,
+                "title": "Private Key",
+                "multiline": true,
+                "description": "RSA Private key to use for Snowflake connection. See the <a\n href=\"https://docs.airbyte.com/integrations/destinations/snowflake\">docs</a> for more\n information on how to obtain this key.",
+                "airbyte_secret": true
+              },
+              "private_key_password": {
+                "type": "string",
+                "order": 0,
+                "title": "Passphrase",
+                "description": "Passphrase for private key",
+                "airbyte_secret": true
+              }
+            },
+            "description": "Configuration details for the Key Pair Authentication.",
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "title": "Username and Password (Deprecated)",
+            "required": [
+              "auth_type",
+              "password"
+            ],
+            "properties": {
+              "password": {
+                "type": "string",
+                "order": 0,
+                "title": "Password",
+                "description": "Deprecated. Enter the password associated with the username.",
+                "airbyte_secret": true
+              },
+              "auth_type": {
+                "enum": [
+                  "Username and Password"
+                ],
+                "type": "string",
+                "default": "Username and Password"
+              }
+            },
+            "description": "Deprecated: Username and password authentication is deprecated as of version 5.0.0 and will be removed in a future release. Snowflake is enforcing strong authentication on a rolling per-account basis between August and October 2026. Switch to key pair authentication or a programmatic access token instead. See the <a href=\"https://docs.airbyte.com/integrations/destinations/snowflake-migrations\">migration guide</a> for details.",
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "title": "Programmatic Access Token",
+            "required": [
+              "auth_type",
+              "programmatic_access_token"
+            ],
+            "properties": {
+              "auth_type": {
+                "enum": [
+                  "Programmatic Access Token"
+                ],
+                "type": "string",
+                "default": "Programmatic Access Token"
+              },
+              "programmatic_access_token": {
+                "type": "string",
+                "order": 0,
+                "title": "Programmatic Access Token",
+                "description": "The programmatic access token generated for the Snowflake user. See the <a\n href=\"https://docs.airbyte.com/integrations/destinations/snowflake#programmatic-access-token-authentication\">docs</a> for more\n information on how to generate a token.",
+                "airbyte_secret": true
+              }
+            },
+            "description": "Configuration details for authenticating with a Snowflake programmatic access token (PAT) generated for the username above.",
+            "additionalProperties": true
+          }
+        ],
+        "order": 6,
+        "title": "Authorization Method",
+        "description": "Determines the type of authentication that should be used."
+      },
+      "jdbc_url_params": {
+        "type": "string",
+        "group": "advanced",
+        "order": 10,
+        "title": "JDBC URL Params",
+        "description": "Enter the additional properties to pass to the JDBC URL string when connecting to the database (formatted as key=value pairs separated by the symbol &). Example: key1=value1&key2=value2&key3=value3"
+      },
+      "raw_data_schema": {
+        "type": "string",
+        "group": "advanced",
+        "order": 8,
+        "title": "Airbyte Internal Table Dataset Name",
+        "description": "Airbyte will use this dataset for various internal tables. In legacy raw tables mode, the raw tables will be stored in this dataset. Defaults to \"airbyte_internal\"."
+      },
+      "number_data_type": {
+        "enum": [
+          "NUMBER(38,9)",
+          "FLOAT"
+        ],
+        "type": "string",
+        "group": "advanced",
+        "order": 12,
+        "title": "Decimal Data Type",
+        "default": "FLOAT",
+        "description": "Datatype choice for columns using the Airbyte number type. NUMBER(38,9) (RECOMMENDED): Fixed-point decimal with 9 decimal places. Stores values exactly. Best for financial data, monetary values, numeric IDs, and values that require exact decimal representation. FLOAT: Binary floating-point number. Stores decimal values approximately. Best for scientific calculations, statistical models, probabilities, model scores, very large magnitudes, and calculations where small rounding differences are acceptable."
+      },
+      "cdc_deletion_mode": {
+        "enum": [
+          "Hard delete",
+          "Soft delete"
+        ],
+        "type": "string",
+        "group": "sync_behavior",
+        "order": 5,
+        "title": "CDC deletion mode",
+        "default": "Hard delete",
+        "always_show": true,
+        "description": "Whether to execute CDC deletions as hard deletes (i.e. propagate source deletions to the destination), or soft deletes (i.e. leave a tombstone record in the destination). Defaults to hard deletes."
+      },
+      "disable_type_dedupe": {
+        "type": "boolean",
+        "group": "advanced",
+        "order": 7,
+        "title": "Legacy raw tables",
+        "description": "Write the legacy \"raw tables\" format, to enable backwards compatibility with older versions of this connector."
+      },
+      "retention_period_days": {
+        "type": "integer",
+        "group": "advanced",
+        "order": 11,
+        "title": "Data Retention Period (days)",
+        "description": "The number of days of Snowflake Time Travel to enable on the tables. See <a href=\"https://docs.snowflake.com/en/user-guide/data-time-travel#data-retention-period\">Snowflake's documentation</a> for more information. Setting a nonzero value will incur increased storage costs in your Snowflake instance."
+      }
+    },
+    "additionalProperties": true
+  }
+}

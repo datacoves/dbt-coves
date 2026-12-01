@@ -161,11 +161,11 @@ class LoadAirbyteTask(BaseLoadTask):
 
     def _get_secret_value_for_field(self, secret_data, field, secret_target_name):
         for k, v in secret_data.items():
-            if k.lower() == field:
+            if k.lower() == field.lower():
                 return v
             if isinstance(v, dict):
                 for kk, vv in v.items():
-                    if kk.lower() == field:
+                    if kk.lower() == field.lower():
                         return vv
 
         raise AirbyteLoaderException(
@@ -179,12 +179,20 @@ class LoadAirbyteTask(BaseLoadTask):
         secret_data,
         secret_target_name,
     ):
+        if isinstance(configuration, list):
+            for item in configuration:
+                self._update_connection_config_secret_fields(
+                    item, wildcard_pattern, secret_data, secret_target_name
+                )
+            return
+        if not isinstance(configuration, dict):
+            return
         for k, v in configuration.items():
             if wildcard_pattern == str(v):
                 configuration[k] = self._get_secret_value_for_field(
                     secret_data, k, secret_target_name
                 )
-            if isinstance(v, dict):
+            elif isinstance(v, (dict, list)):
                 self._update_connection_config_secret_fields(
                     v,
                     wildcard_pattern,
@@ -193,11 +201,15 @@ class LoadAirbyteTask(BaseLoadTask):
                 )
 
     def _discover_hidden_keys(self, field, wildcard_pattern, fields_list):
-        for k, v in field.items():
-            if isinstance(v, dict):
-                self._discover_hidden_keys(v, wildcard_pattern, fields_list)
-            if v == wildcard_pattern:
-                fields_list.append(k)
+        if isinstance(field, list):
+            for item in field:
+                self._discover_hidden_keys(item, wildcard_pattern, fields_list)
+        elif isinstance(field, dict):
+            for k, v in field.items():
+                if v == wildcard_pattern:
+                    fields_list.append(k)
+                else:
+                    self._discover_hidden_keys(v, wildcard_pattern, fields_list)
         return fields_list
 
     def _get_target_secret(self, secret_target_name):
@@ -215,15 +227,9 @@ class LoadAirbyteTask(BaseLoadTask):
             secret_target_name = slugify(exported_json_data["name"].lower())
             wildcard_pattern = "**********"
 
-            hidden_fields = list()
-            for config_field, value in configuration.items():
-                if wildcard_pattern in str(value):
-                    if isinstance(value, dict):
-                        hidden_fields = self._discover_hidden_keys(
-                            value, wildcard_pattern, hidden_fields
-                        )
-                    else:
-                        hidden_fields.append(config_field)
+            hidden_fields = self._discover_hidden_keys(
+                configuration, wildcard_pattern, []
+            )
 
             airbyte_object_type = directory[:-1]
 
@@ -376,31 +382,29 @@ class LoadAirbyteTask(BaseLoadTask):
 
         return self._create_source(exported_json_data)
 
-    def _get_destination_definition_by_type(self, destination_type):
-        """Get destination definition by destinationType string."""
-        for definition in self.airbyte_api.destination_definitions:
-            repo = definition.get("dockerRepository", "")
-            repo_suffix = repo.split("/")[-1]
-            if repo_suffix == f"destination-{destination_type}":
+    def _get_definition(self, exported_json_data, object_type):
+        """
+        The connector definition for an exported source/destination: by the
+        definitionId recorded at extract, else by its type (e.g. "postgres")
+        matched against the docker repository (e.g. "airbyte/source-postgres").
+        """
+        definitions = getattr(self.airbyte_api, f"{object_type}_definitions")
+        definition_id = exported_json_data.get("definitionId")
+        connector_type = exported_json_data.get(f"{object_type}Type", "")
+        for definition in definitions:
+            if definition_id and definition_id in (
+                definition.get("id"),
+                definition.get(f"{object_type}DefinitionId"),
+            ):
                 return definition
-            if definition.get("connectorType") == destination_type:
-                return definition
-        raise AirbyteLoaderException(
-            f"There is no destination definition for type '{destination_type}'. "
-            "Please review Airbyte's configuration"
-        )
-
-    def _get_source_definition_by_type(self, source_type):
-        """Get source definition by sourceType string."""
-        for definition in self.airbyte_api.source_definitions:
-            repo = definition.get("dockerRepository", "")
-            repo_suffix = repo.split("/")[-1]
-            if repo_suffix == f"source-{source_type}":
-                return definition
-            if definition.get("connectorType") == source_type:
+        for definition in definitions:
+            repo_suffix = definition.get("dockerRepository", "").split("/")[-1]
+            if repo_suffix == f"{object_type}-{connector_type}" or (
+                definition.get("connectorType") == connector_type
+            ):
                 return definition
         raise AirbyteLoaderException(
-            f"There is no source definition for type '{source_type}'. "
+            f"There is no {object_type} definition for type '{connector_type}'. "
             "Please review Airbyte's configuration"
         )
 
@@ -624,14 +628,7 @@ class LoadAirbyteTask(BaseLoadTask):
 
     def _connector_versions_mismatch(self, exported_json_data, object_type):
         try:
-            if object_type == "source":
-                source_type = exported_json_data.get("sourceType", "")
-                object_definition = self._get_source_definition_by_type(source_type)
-            else:
-                destination_type = exported_json_data.get("destinationType", "")
-                object_definition = self._get_destination_definition_by_type(
-                    destination_type
-                )
+            object_definition = self._get_definition(exported_json_data, object_type)
         except AirbyteLoaderException:
             return
 
