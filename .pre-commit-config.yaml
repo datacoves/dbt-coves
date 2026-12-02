@@ -11,7 +11,7 @@ repos:
         entry: ruff check --force-exclude --fix
         language: python
         language_version: python3
-        additional_dependencies: [ruff==0.15.19]
+        additional_dependencies: [ruff==0.17.6]
         require_serial: true
         types_or: [pyi, python]
       # Format (black-compatible).
@@ -20,7 +20,7 @@ repos:
         entry: ruff format --force-exclude
         language: python
         language_version: python3
-        additional_dependencies: [ruff==0.15.19]
+        additional_dependencies: [ruff==0.17.6]
         require_serial: true
         types_or: [pyi, python]
       - id: prevent-push-to-main
