@@ -109,8 +109,9 @@ class AirflowApiClient:
                 FAB_ENDPOINTS_PREFIX
             ):
                 console.print(
-                    f"[yellow]Skipping {endpoint}: this Airflow does not use the "
-                    "FAB auth manager.[/yellow]"
+                    f"[yellow]Skipping {self.base_url}{endpoint}: not found (404). "
+                    "This Airflow does not use the FAB auth manager, or the API "
+                    "URL is wrong.[/yellow]"
                 )
                 return
             response.raise_for_status()

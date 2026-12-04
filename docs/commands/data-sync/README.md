@@ -69,8 +69,9 @@ These tables are loaded:
 | `job` | `/api/v2/jobs` | replaced |
 | `ab_user`, `ab_role`, `ab_permission` | `/auth/fab/v1/users`, `/roles`, `/permissions` | replaced |
 
-- `dag_run` and `task_instance` only request what changed since the previous successful sync (`updated_at_gte`) and update those rows in place.
+- `dag_run` and `task_instance` only request what changed since the previous successful sync (`updated_at_gte`) and update those rows in place. Runs deleted in Airflow (for example by `airflow db clean`) stay in these two tables, as with the Airflow 2 database sync.
 - Columns the API renames are loaded under their database name (`dag_run_id` as `run_id`, `import_error_id` as `id`), so models written against the Airflow 2 tables keep working. The rest of the columns are what the API returns; nested values (tags, conf...) are stored as JSON.
+- `ab_user`, `ab_role` and `ab_permission` come from the FAB auth manager; if Airflow uses another one, those endpoints answer 404 and the tables are skipped with a warning.
 - Tables the API doesn't expose (`task_fail`, `dag_tag`, or extra names passed via `--tables`) are skipped with a warning.
 - The first API sync into a dataset that an Airflow 2 sync loaded replaces those tables, since they have database columns the API doesn't return. Nothing is lost: upgrading to Airflow 3 migrates the metadata database, so the API returns the same history.
 

@@ -67,9 +67,13 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
         )
 
     def perform_sync(self) -> None:
+        # The API URL wins over DATA_SYNC_SOURCE_CONNECTION_STRING; say which
+        # source is read so a leftover variable is easy to spot.
         if self.source_api_url:
+            console.print(f"Source: Airflow REST API at {self.source_api_url}")
             self.perform_airflow_api_sync()
         else:
+            console.print("Source: Airflow metadata database")
             self.perform_database_sync()
 
     def perform_airflow_api_sync(self) -> None:
