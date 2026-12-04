@@ -6,7 +6,7 @@ reading its tables we page through the API endpoints that expose the same
 records and load each one into the table of the same name.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 from rich.console import Console
@@ -25,9 +25,18 @@ VERSION_TABLE = "_dlt_version"
 # their own column instead of being split into child tables or columns.
 MAX_TABLE_NESTING = 0
 
-# The API caps a page at 100 items unless the deployment raises it.
+# The API caps a page at 100 items by default; a deployment can lower or raise
+# that cap, so paging never relies on getting full pages.
 PAGE_SIZE = 100
 REQUEST_TIMEOUT = 120
+
+# The incremental cursor is this machine's clock, compared with the server's
+# updated_at: ask for a little more than needed to cover clock skew (the rows
+# are merged on their primary key, so the overlap does not duplicate them).
+CURSOR_OVERLAP = timedelta(minutes=10)
+
+# Endpoints of the FAB auth manager, missing when Airflow uses another one.
+FAB_ENDPOINTS_PREFIX = "/auth/fab/"
 
 # table -> (endpoint, key holding the items, primary key, incremental).
 # Incremental tables are requested with `updated_at_gte` set to the start of
@@ -85,13 +94,26 @@ class AirflowApiClient:
                 params={**(params or {}), "limit": PAGE_SIZE, "offset": offset},
                 timeout=REQUEST_TIMEOUT,
             )
-            response.raise_for_status()
-            items = response.json().get(items_key) or []
-            if items:
-                yield items
-            if len(items) < PAGE_SIZE:
+            if response.status_code == 404 and endpoint.startswith(
+                FAB_ENDPOINTS_PREFIX
+            ):
+                console.print(
+                    f"[yellow]Skipping {endpoint}: this Airflow does not use the "
+                    "FAB auth manager.[/yellow]"
+                )
                 return
+            response.raise_for_status()
+            body = response.json()
+            items = body.get(items_key) or []
+            if not items:
+                return
+            yield items
             offset += len(items)
+            # The server may cap the page below PAGE_SIZE, so a short page is
+            # not the last one; total_entries says when we are done.
+            total = body.get("total_entries")
+            if total is not None and offset >= total:
+                return
 
 
 def airflow_api_source(base_url: str, token: str, tables: list):
@@ -125,7 +147,7 @@ def _resource(client, table):
     def records():
         state = dlt.current.resource_state()
         updated_since = state.get("updated_since")
-        started_at = datetime.now(timezone.utc).isoformat()
+        started_at = (datetime.now(timezone.utc) - CURSOR_OVERLAP).isoformat()
         params = {"updated_at_gte": updated_since} if updated_since else {}
         yield from _renamed(client.pages(endpoint, items_key, params), renames)
         # Only reached once every page was read; the state is committed with

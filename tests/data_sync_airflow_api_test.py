@@ -13,11 +13,13 @@ from dbt_coves.tasks.data_sync.airflow_api import (
 
 
 class FakeResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, status_code=200):
         self.payload = payload
+        self.status_code = status_code
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
 
     def json(self):
         return self.payload
@@ -25,25 +27,61 @@ class FakeResponse:
 
 def _client_returning(*pages):
     client = AirflowApiClient("http://airflow:8080/", "tok")
-    client.session.get = mock.Mock(side_effect=[FakeResponse(p) for p in pages])
+    client.session.get = mock.Mock(
+        side_effect=[
+            p if isinstance(p, FakeResponse) else FakeResponse(p) for p in pages
+        ]
+    )
     return client
 
 
-def test_pages_follows_offset_until_a_short_page(monkeypatch):
+def test_pages_follows_offset_until_total_entries(monkeypatch):
     monkeypatch.setattr(airflow_api, "PAGE_SIZE", 2)
     client = _client_returning(
-        {"dags": [{"dag_id": "a"}, {"dag_id": "b"}]},
-        {"dags": [{"dag_id": "c"}]},
+        {"dags": [{"dag_id": "a"}, {"dag_id": "b"}], "total_entries": 3},
+        {"dags": [{"dag_id": "c"}], "total_entries": 3},
     )
 
     pages = list(client.pages("/api/v2/dags", "dags", {"x": "1"}))
 
     assert pages == [[{"dag_id": "a"}, {"dag_id": "b"}], [{"dag_id": "c"}]]
     calls = client.session.get.call_args_list
+    assert len(calls) == 2
     assert calls[0].args[0] == "http://airflow:8080/api/v2/dags"
     assert calls[0].kwargs["params"] == {"x": "1", "limit": 2, "offset": 0}
     assert calls[1].kwargs["params"] == {"x": "1", "limit": 2, "offset": 2}
     assert client.session.headers["Authorization"] == "Bearer tok"
+
+
+def test_pages_keeps_going_when_the_server_caps_pages_below_page_size():
+    # PAGE_SIZE is 100, but this deployment returns at most 2 per page.
+    client = _client_returning(
+        {"dags": [{"dag_id": "a"}, {"dag_id": "b"}], "total_entries": 3},
+        {"dags": [{"dag_id": "c"}], "total_entries": 3},
+    )
+
+    pages = list(client.pages("/api/v2/dags", "dags"))
+
+    assert [d["dag_id"] for page in pages for d in page] == ["a", "b", "c"]
+
+
+def test_pages_without_total_entries_stops_on_an_empty_page():
+    client = _client_returning({"dags": [{"dag_id": "a"}]}, {"dags": []})
+
+    assert list(client.pages("/api/v2/dags", "dags")) == [[{"dag_id": "a"}]]
+
+
+def test_fab_tables_are_skipped_when_airflow_has_no_fab_auth_manager():
+    client = _client_returning(FakeResponse({}, status_code=404))
+
+    assert list(client.pages("/auth/fab/v1/users", "users")) == []
+
+
+def test_other_endpoints_still_fail_on_404():
+    client = _client_returning(FakeResponse({}, status_code=404))
+
+    with pytest.raises(RuntimeError):
+        list(client.pages("/api/v2/dags", "dags"))
 
 
 def test_pages_with_no_items_yields_nothing():
