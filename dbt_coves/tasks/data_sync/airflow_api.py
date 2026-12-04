@@ -60,6 +60,17 @@ AIRFLOW_3_TABLES = {
     "ab_permission": ("/auth/fab/v1/permissions", "actions", None, False),
 }
 
+# Offset paging needs a stable order, or rows that change while we page can
+# move between pages and be missed. The FAB endpoints are left in their default
+# order (roles cannot be ordered by id, and these tables rarely change).
+ORDER_BY = {
+    "dag": "dag_id",
+    "dag_run": "id",
+    "task_instance": "id",
+    "import_error": "id",
+    "job": "id",
+}
+
 # The API renames a few metadata columns; load them under the database column
 # name so models written against the Airflow 2 tables keep working.
 COLUMN_RENAMES = {
@@ -135,9 +146,10 @@ def _resource(client, table):
 
     endpoint, items_key, primary_key, incremental = AIRFLOW_3_TABLES[table]
     renames = COLUMN_RENAMES.get(table)
+    order = {"order_by": ORDER_BY[table]} if table in ORDER_BY else {}
     if not incremental:
         return dlt.resource(
-            _renamed(client.pages(endpoint, items_key), renames),
+            _renamed(client.pages(endpoint, items_key, dict(order)), renames),
             name=table,
             write_disposition="replace",
             primary_key=primary_key,
@@ -148,7 +160,9 @@ def _resource(client, table):
         state = dlt.current.resource_state()
         updated_since = state.get("updated_since")
         started_at = (datetime.now(timezone.utc) - CURSOR_OVERLAP).isoformat()
-        params = {"updated_at_gte": updated_since} if updated_since else {}
+        params = dict(order)
+        if updated_since:
+            params["updated_at_gte"] = updated_since
         yield from _renamed(client.pages(endpoint, items_key, params), renames)
         # Only reached once every page was read; the state is committed with
         # the load, so a failed load retries from the same point.
@@ -164,7 +178,9 @@ def replace_tables_from_a_database_sync(pipeline, tables: list) -> None:
     not return, so the API records cannot be loaded into them. Dropping loses
     nothing: upgrading to Airflow 3 migrates the metadata database, so the
     first API sync reloads the same history. Runs until an API sync has stored
-    its pipeline state in the dataset, i.e. until one has completed.
+    its pipeline state in the dataset, i.e. until one has completed, so it also
+    clears what a failed first attempt left. Only the Airflow tables this
+    source loads are touched.
     """
     pipeline.sync_destination()
     if SOURCE_NAME in pipeline.schema_names:
@@ -177,8 +193,8 @@ def replace_tables_from_a_database_sync(pipeline, tables: list) -> None:
         ]
     if existing:
         console.print(
-            "First Airflow 3 sync into this dataset: replacing the tables loaded "
-            f"from the Airflow 2 database: {', '.join(existing)}"
+            "First Airflow 3 sync into this dataset: replacing the existing "
+            f"tables (from an Airflow 2 sync or a failed attempt): {', '.join(existing)}"
         )
     with pipeline.sql_client() as client:
         client.drop_tables(*existing)

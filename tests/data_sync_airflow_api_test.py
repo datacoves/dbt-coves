@@ -141,8 +141,8 @@ def test_incremental_table_asks_for_updates_since_the_last_sync_and_merges(pipel
     _sync(pipeline, ["task_instance"], fake_pages)
     _sync(pipeline, ["task_instance"], fake_pages)
 
-    assert calls[0] == {}
-    assert set(calls[1]) == {"updated_at_gte"}
+    assert calls[0] == {"order_by": "id"}
+    assert set(calls[1]) == {"order_by", "updated_at_gte"}
     assert _rows(
         pipeline, "select id, run_id, state from task_instance order by id"
     ) == [("t1", "r", "success"), ("t2", "r", "queued")]
