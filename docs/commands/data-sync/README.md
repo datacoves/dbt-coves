@@ -15,6 +15,8 @@ Where `destination` is one of:
 
 Under the hood this uses [`dlt`](https://dlthub.com/)'s `sql_database` source against Airflow's metadata database, and loads into the chosen destination via a `dlt` pipeline.
 
+Airflow 3 task workers can't reach the metadata database, so on Airflow 3 the same records are read through the Airflow REST API instead (see [Airflow 3](#airflow-3)).
+
 ## Default tables
 
 Regardless of destination, the following Airflow metadata tables are always synced:
@@ -45,4 +47,31 @@ DATA_SYNC_SOURCE_CONNECTION_STRING
 
 Destination credentials differ per target - see [snowflake](snowflake/) or [redshift](redshift/).
 
-> **Datacoves environment:** you rarely need to set any of these `DATA_SYNC_*` variables by hand. When `dbt-coves data-sync` is run via Datacoves' `DatacovesDataSyncOperatorSnowflake` / `DatacovesDataSyncOperatorRedshift` Airflow operators, `DATA_SYNC_SOURCE_CONNECTION_STRING` (from Airflow's own `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`) and the destination credentials are computed and injected into the task's environment automatically for that single task run - see each destination's page for details.
+## Airflow 3
+
+When `DATA_SYNC_SOURCE_AIRFLOW_API_URL` is set, data-sync reads Airflow 3's REST API instead of its database:
+
+```console
+DATA_SYNC_SOURCE_AIRFLOW_API_URL
+# Base URL of the Airflow 3 api-server, e.g. http://airflow-api-server:8080
+DATA_SYNC_SOURCE_AIRFLOW_API_TOKEN
+# Airflow JWT used as the Bearer token (from POST {url}/auth/token)
+```
+
+These tables are loaded:
+
+| Table | Endpoint | Load |
+| --- | --- | --- |
+| `dag` | `/api/v2/dags` | replaced |
+| `dag_run` | `/api/v2/dags/~/dagRuns` | merged on `dag_id`, `run_id` |
+| `task_instance` | `/api/v2/dags/~/dagRuns/~/taskInstances` | merged on `id` |
+| `import_error` | `/api/v2/importErrors` | replaced |
+| `job` | `/api/v2/jobs` | replaced |
+| `ab_user`, `ab_role`, `ab_permission` | `/auth/fab/v1/users`, `/roles`, `/permissions` | replaced |
+
+- `dag_run` and `task_instance` only request what changed since the previous successful sync (`updated_at_gte`) and update those rows in place.
+- Columns the API renames are loaded under their database name (`dag_run_id` as `run_id`, `import_error_id` as `id`), so models written against the Airflow 2 tables keep working. The rest of the columns are what the API returns; nested values (tags, conf...) are stored as JSON.
+- Tables the API doesn't expose (`task_fail`, `dag_tag`, or extra names passed via `--tables`) are skipped with a warning.
+- The first API sync into a dataset that an Airflow 2 sync loaded replaces those tables, since they have database columns the API doesn't return. Nothing is lost: upgrading to Airflow 3 migrates the metadata database, so the API returns the same history.
+
+> **Datacoves environment:** you rarely need to set any of these `DATA_SYNC_*` variables by hand. When `dbt-coves data-sync` is run via Datacoves' `DatacovesDataSyncOperatorSnowflake` / `DatacovesDataSyncOperatorRedshift` Airflow operators, `DATA_SYNC_SOURCE_CONNECTION_STRING` (from Airflow's own `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`) on Airflow 2, or the API URL and a freshly minted token on Airflow 3, and the destination credentials are computed and injected into the task's environment automatically for that single task run - see each destination's page for details.

@@ -39,6 +39,16 @@ console = Console()
 
 class BaseDataSyncTask(NonDbtBaseConfiguredTask):
     def get_source_connection_string(self):
+        """Read the source: the Airflow 3 REST API when its URL and token are
+        set, otherwise the metadata database connection string (Airflow 2)."""
+        self.source_api_url = os.environ.get("DATA_SYNC_SOURCE_AIRFLOW_API_URL")
+        self.source_api_token = os.environ.get("DATA_SYNC_SOURCE_AIRFLOW_API_TOKEN")
+        if self.source_api_url:
+            assert self.source_api_token, (
+                "Environment variable DATA_SYNC_SOURCE_AIRFLOW_API_TOKEN is not defined"
+            )
+            self.source_connection_string = None
+            return
         self.source_connection_string = os.environ.get(
             "DATA_SYNC_SOURCE_CONNECTION_STRING"
         )
@@ -46,7 +56,48 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
             "Environment variable DATA_SYNC_SOURCE_CONNECTION_STRING is not defined"
         )
 
+    def _pipeline(self, name: str = "source"):
+        import dlt
+
+        return dlt.pipeline(
+            progress="enlighten",
+            pipeline_name=name,
+            destination=self.destination,
+            dataset_name=self.args.source,
+        )
+
     def perform_sync(self) -> None:
+        if self.source_api_url:
+            self.perform_airflow_api_sync()
+        else:
+            self.perform_database_sync()
+
+    def perform_airflow_api_sync(self) -> None:
+        """Load the Airflow 3 metadata through the Airflow REST API."""
+        from .airflow_api import (
+            AIRFLOW_3_TABLES,
+            SOURCE_NAME,
+            airflow_api_source,
+            replace_tables_from_a_database_sync,
+            split_airflow_3_tables,
+        )
+
+        tables, unsupported = split_airflow_3_tables(
+            list(AIRFLOW_3_TABLES) + [t for t in self.tables if t]
+        )
+        if unsupported:
+            console.print(
+                "[yellow]Skipping tables the Airflow 3 API does not expose: "
+                f"{', '.join(unsupported)}[/yellow]"
+            )
+        console.print(f"Loading Airflow tables into {self.destination}: {tables}")
+        pipeline = self._pipeline(SOURCE_NAME)
+        replace_tables_from_a_database_sync(pipeline, tables)
+        source = airflow_api_source(self.source_api_url, self.source_api_token, tables)
+        info = pipeline.run(source)
+        print(info)
+
+    def perform_database_sync(self) -> None:
         """Use the sql_database source to completely load all tables in a database"""
         import dlt
         from dlt.sources.credentials import ConnectionStringCredentials
@@ -65,12 +116,7 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
                 if i not in full_tables:
                     full_tables.append(i)
 
-        pipeline = dlt.pipeline(
-            progress="enlighten",
-            pipeline_name="source",
-            destination=self.destination,
-            dataset_name=self.args.source,
-        )
+        pipeline = self._pipeline()
 
         # By default the sql_database source reflects all tables in the schema
         # The database credentials are sourced from the `.dlt/secrets.toml` configuration
