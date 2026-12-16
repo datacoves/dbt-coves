@@ -952,7 +952,7 @@ wheels = [
 
 [[package]]
 name = "dbt-snowflake"
-version = "1.12.5"
+version = "1.12.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "agate" },
@@ -963,9 +963,9 @@ dependencies = [
     { name = "pyopenssl" },
     { name = "snowflake-connector-python" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f6/a5/3de3a159dc5e2b24530393f1395f9e5742a2aebc6af2d17dee6821a9a7c1/dbt_snowflake-1.12.5.tar.gz", hash = "sha256:62c9ba4ae8e9dd879c3c1a642709dc215ae2a644bdedf52edf39250a6761dc8d", size = 208373, upload-time = "2026-11-04T08:30:02.022Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e2/8a/8dc5257356c844d202214b5b80dd2cfba0df8b5858e6417d644b19118143/dbt_snowflake-1.12.6.tar.gz", hash = "sha256:4800ce2aaff2cfd7e08120ae7f1abc1936244681a62493ea832da4e86023c33a", size = 231061, upload-time = "2026-12-03T03:47:09.678Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/26/09/18542c7cf8513d0b8b56dac96f4ef9b7e0697eb561a9acf439ccc70b3fac/dbt_snowflake-1.12.5-py3-none-any.whl", hash = "sha256:e1bc86689fa23effbe15209227b0ac7748a0de7f80378e8879ee59af70c83668", size = 101444, upload-time = "2026-11-04T08:30:00.551Z" },
+    { url = "https://files.pythonhosted.org/packages/55/70/c068d25c15e0e9e3ab7d92b59c3de0f5a747051e19de849675d613153645/dbt_snowflake-1.12.6-py3-none-any.whl", hash = "sha256:f16f6ca991ed0e5b6f948f829684893d82eacc442597db5bdd436ceff16dabbf", size = 107210, upload-time = "2026-12-03T03:47:08.424Z" },
 ]
 
 [[package]]
