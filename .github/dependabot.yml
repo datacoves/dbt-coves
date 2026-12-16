@@ -27,3 +27,8 @@ updates:
           - ">=2.2"
       # ruff is pinned to the Datacoves repo's version, and moves with it.
       - dependency-name: ruff
+      # mixpanel 5.1+ requires a pre-release (json-logic==0.7.0a0); pyproject
+      # caps it at <5.1. Drop this once a release depends on a final json-logic.
+      - dependency-name: mixpanel
+        versions:
+          - ">=5.1"
