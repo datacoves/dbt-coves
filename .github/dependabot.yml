@@ -1,6 +1,8 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  # uv, not pip: the pip ecosystem bumps pyproject.toml and leaves uv.lock
+  # stale, which breaks the publish workflow.
+  - package-ecosystem: uv
     directory: "/"
     schedule:
       interval: weekly
