@@ -759,7 +759,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/54/bc/d37f24f564cb32b3c
 
 [[package]]
 name = "dbt-coves"
-version = "1.12.4"
+version = "1.12.5"
 source = { editable = "." }
 dependencies = [
     { name = "black" },
@@ -830,7 +830,7 @@ requires-dist = [
     { name = "db-dtypes", specifier = ">=1.0.5,<2" },
     { name = "dbt-core", specifier = ">=1.1,<2.0" },
     { name = "dlt", extras = ["redshift"], specifier = ">=1.0" },
-    { name = "enlighten", specifier = ">=1.12.4,<2" },
+    { name = "enlighten", specifier = ">=1.12.5,<2" },
     { name = "gitpython", specifier = ">=3.1.31,<4" },
     { name = "isort", specifier = ">=5.12.0,<10" },
     { name = "jinja2", specifier = ">2.11.2" },

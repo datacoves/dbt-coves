@@ -1,6 +1,6 @@
 [project]
 name = "dbt_coves"
-version = "1.12.4"
+version = "1.12.5"
 description = "CLI tool for dbt users adopting analytics engineering best practices."
 authors = [{ name = "Datacoves", email = "hello@datacoves.com" }]
 license = "Apache-2.0"
@@ -39,7 +39,7 @@ dependencies = [
     "dlt[redshift]>=1.0",
     "psycopg2-binary>=2.9.9,<3",
     "sqlalchemy>=1.4,<3",
-    "enlighten>=1.12.4,<2",
+    "enlighten>=1.12.5,<2",
     "snowflake-connector-python>=3.12.1,<5.5",
     "jinja2-env>=0.1.3,<0.2",
     "prompt-toolkit==3.0.53",
