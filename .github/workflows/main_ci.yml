@@ -52,6 +52,13 @@ jobs:
           # on main, so the hook would always fail here.
           SKIP: prevent-push-to-main
 
+      # Fail on a uv.lock that pyproject.toml has moved past (or that this uv,
+      # the publish workflow's version, can't use as is). `uv sync` below would
+      # quietly re-resolve it, but the publish workflow's `uv sync` rewrites it
+      # and bumpversion then refuses to bump the dirty working tree.
+      - name: Check uv.lock is up to date
+        run: uv lock --check
+
       - name: Install Dependencies using uv
         run: uv sync --group test --python 3.12
 
