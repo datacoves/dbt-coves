@@ -13,13 +13,21 @@ from rich.console import Console
 
 console = Console()
 
-# The dlt pipeline, source and schema name; also how we tell whether this
-# dataset has been loaded through the API before. The pipeline is not the one
-# the database sync uses, so its state and schema (which describe the database
+# The dlt pipeline, source and schema name. The pipeline is not the one the
+# database sync uses, so its state and schema (which describe the database
 # tables) are never restored into an API sync.
 SOURCE_NAME = "airflow_api"
 
 VERSION_TABLE = "_dlt_version"
+# Where dlt stores the pipeline state in the dataset; how we tell whether this
+# dataset has been loaded through the API before.
+STATE_TABLE = "_dlt_pipeline_state"
+
+# The first API sync keeps a copy of each table it replaces under this suffix:
+# an Airflow 2 sync appended to dag_run, task_instance, job and import_error, so
+# they can hold rows the metadata database (and so the API) no longer has, for
+# example after `airflow db clean`.
+REPLACED_TABLE_SUFFIX = "_airflow2"
 
 # Nested values (dag tags, run conf, rendered fields...) are stored as JSON in
 # their own column instead of being split into child tables or columns.
@@ -95,6 +103,19 @@ class AirflowApiClient:
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
         self.session.headers["Authorization"] = f"Bearer {token}"
+
+    def check_access(self) -> None:
+        """Fail if the API cannot be read (wrong URL, rejected token).
+
+        Run before anything in the destination is changed, so a bad URL or
+        token does not leave the first API sync's dropped tables unreplaced.
+        """
+        response = self.session.get(
+            f"{self.base_url}{AIRFLOW_3_TABLES['dag'][0]}",
+            params={"limit": 1},
+            timeout=REQUEST_TIMEOUT,
+        )
+        response.raise_for_status()
 
     def pages(self, endpoint: str, items_key: str, params: dict = None):
         """Yield every page of items of a list endpoint (limit/offset paging)."""
@@ -173,39 +194,80 @@ def _resource(client, table):
 
 
 def replace_tables_from_a_database_sync(pipeline, tables: list) -> None:
-    """Drop the tables an Airflow 2 (database) sync left in the dataset.
+    """Replace the tables an Airflow 2 (database) sync left in the dataset.
 
     They hold the database's columns, some of them NOT NULL, that the API does
-    not return, so the API records cannot be loaded into them. Dropping loses
-    nothing: upgrading to Airflow 3 migrates the metadata database, so the
-    first API sync reloads the same history. Runs until an API sync has stored
-    its pipeline state in the dataset, i.e. until one has completed, so it also
-    clears what a failed first attempt left. Only the Airflow tables this
-    source loads are touched.
+    not return, so the API records cannot be loaded into them. Each one is
+    first copied to `<table>_airflow2` (never overwriting an existing copy), as
+    it can hold rows the API no longer returns, then dropped. Runs until an
+    API sync has stored its pipeline state in the dataset, i.e. until one has
+    completed, so it also clears what a failed first attempt left. Only the
+    Airflow tables this source loads are touched.
+
+    Until then the local pipeline is dropped too: the pipeline name does not
+    depend on the dataset, so on a machine that keeps its pipelines folder the
+    local schema and incremental cursor may come from another dataset or from
+    a failed attempt, and dlt keeps them when the dataset has no state.
     """
     pipeline.sync_destination()
-    if SOURCE_NAME in pipeline.schema_names:
+    with pipeline.destination_client() as job_client:
+        initialized = job_client.is_storage_initialized()
+        if initialized and _has_stored_state(job_client, pipeline.pipeline_name):
+            return
+    pipeline.drop()
+    if not initialized:
         return
     with pipeline.destination_client() as job_client:
-        if not job_client.is_storage_initialized():
-            return
-        existing = [
-            name for name, columns in job_client.get_storage_tables(tables) if columns
-        ]
+        existing = _existing_tables(job_client, tables)
+        copies = _existing_tables(
+            job_client, [t + REPLACED_TABLE_SUFFIX for t in existing]
+        )
+        has_versions = bool(_existing_tables(job_client, [VERSION_TABLE]))
+        # Merged tables are loaded through the staging dataset first, where
+        # the database sync left the same tables with the same columns.
+        with job_client.with_staging_dataset():
+            has_staging = job_client.is_storage_initialized()
+            has_staging_versions = has_staging and bool(
+                _existing_tables(job_client, [VERSION_TABLE])
+            )
+    to_copy = [t for t in existing if t + REPLACED_TABLE_SUFFIX not in copies]
     if existing:
         console.print(
             "First Airflow 3 sync into this dataset: replacing the existing "
             f"tables (from an Airflow 2 sync or a failed attempt): {', '.join(existing)}"
         )
+    if to_copy:
+        console.print(
+            "Keeping their current rows in: "
+            + ", ".join(t + REPLACED_TABLE_SUFFIX for t in to_copy)
+        )
     with pipeline.sql_client() as client:
+        for table in to_copy:
+            client.execute_sql(
+                "CREATE TABLE "
+                f"{client.make_qualified_table_name(table + REPLACED_TABLE_SUFFIX)} "
+                f"AS SELECT * FROM {client.make_qualified_table_name(table)}"
+            )
         client.drop_tables(*existing)
-        _forget_stored_schema(client)
-        # Merged tables are loaded through the staging dataset first, where
-        # the database sync left the same tables with the same columns.
-        with client.with_staging_dataset():
-            if client.has_dataset():
+        if has_versions:
+            _forget_stored_schema(client)
+        if has_staging:
+            with client.with_staging_dataset():
                 client.drop_tables(*tables)
-                _forget_stored_schema(client)
+                if has_staging_versions:
+                    _forget_stored_schema(client)
+
+
+def _has_stored_state(job_client, pipeline_name: str) -> bool:
+    """Whether a completed load stored this pipeline's state in the dataset."""
+    if not _existing_tables(job_client, [STATE_TABLE]):
+        return False
+    return job_client.get_stored_state(pipeline_name) is not None
+
+
+def _existing_tables(job_client, tables: list) -> list:
+    """The tables of `tables` that exist in the job client's current dataset."""
+    return [name for name, columns in job_client.get_storage_tables(tables) if columns]
 
 
 def _forget_stored_schema(client) -> None:

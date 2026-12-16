@@ -81,6 +81,7 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
         from .airflow_api import (
             AIRFLOW_3_TABLES,
             SOURCE_NAME,
+            AirflowApiClient,
             airflow_api_source,
             replace_tables_from_a_database_sync,
             split_airflow_3_tables,
@@ -96,10 +97,12 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
             )
         console.print(f"Loading Airflow tables into {self.destination}: {tables}")
         pipeline = self._pipeline(SOURCE_NAME)
+        AirflowApiClient(self.source_api_url, self.source_api_token).check_access()
         replace_tables_from_a_database_sync(pipeline, tables)
         source = airflow_api_source(self.source_api_url, self.source_api_token, tables)
         info = pipeline.run(source)
-        console.print(info)
+        # str(): rich would pretty-print every field of the LoadInfo namedtuple.
+        console.print(str(info))
 
     def perform_database_sync(self) -> None:
         """Use the sql_database source to completely load all tables in a database"""
@@ -133,7 +136,7 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
             source = sql_database(credentials=credentials, table_names=full_tables)
             console.print("Run pipeline")
             info = pipeline.run(source, write_disposition="replace")
-            console.print(info)
+            console.print(str(info))
         # Incrementally loaded tables go one at a time, with their own cursor columns.
         for i in incremental_tables:
             console.print(f"Incrementally loading table: {i}")
@@ -145,4 +148,4 @@ class BaseDataSyncTask(NonDbtBaseConfiguredTask):
                 ),
             )
             info = pipeline.run(source, write_disposition="append")
-            console.print(info)
+            console.print(str(info))
