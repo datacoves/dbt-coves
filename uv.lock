@@ -80,6 +80,15 @@ wheels = [
 ]
 
 [[package]]
+name = "asgiref"
+version = "3.14.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/6c/cb87463087e9cc840499d7ade44a0be35970ee6af4f2ec28d4237d5174e3/asgiref-3.14.0.tar.gz", hash = "sha256:3304fce373d20fcfe5aa986f489e93981e8ef83a002c6fa2525d7a549048f928", size = 57231, upload-time = "2026-12-15T08:16:14.968Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/62/76b8e809b368d014dc5bca2da3ff766ffeb23b583eab3de8a34f40fcedb1/asgiref-3.14.0-py3-none-any.whl", hash = "sha256:45b323f140cf35211151344b25541a7221a54ac103353dff0eb9ef3a70817bf9", size = 28769, upload-time = "2026-12-15T08:16:13.923Z" },
+]
+
+[[package]]
 name = "asn1crypto"
 version = "1.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1890,6 +1899,18 @@ wheels = [
 ]
 
 [[package]]
+name = "json-logic"
+version = "0.7.0a0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7d/05/5b516986c0706b7ae5f4b2155b1c32979479b378b55c0dd9bcc48e70fc5d/json_logic-0.7.0a0.tar.gz", hash = "sha256:84580b974bcfec7b00d63745f19ca363939fc2b93c579f578d41d7d10c12fe0c", size = 6295, upload-time = "2017-03-31T11:22:51.672Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/cc/65de2481a8b7fae1582c564527d47ecae82f9c9e7ba60ad570b012f22634/json_logic-0.7.0a0-py2.py3-none-any.whl", hash = "sha256:a7af2e3673212279b4c7b63d0b0ead5f6b3d89cef8970bdbf60595d3bc9dd819", size = 7552, upload-time = "2017-03-31T11:22:49.634Z" },
+]
+
+[[package]]
 name = "jsonpath-ng"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2274,14 +2295,17 @@ wheels = [
 
 [[package]]
 name = "mixpanel"
-version = "4.11.1"
+version = "5.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "asgiref" },
+    { name = "httpx" },
+    { name = "json-logic" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/41/d9/9d02602a65d6d6874ee938e66beeefa52689f52a9ffd19ceb3fed501a123/mixpanel-4.11.1.tar.gz", hash = "sha256:96440d36c30ce9a845141302b6249ac1c6dccc097ce20d480100c6a1041ce78e", size = 11976, upload-time = "2025-08-26T01:17:09.053Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/74/568a541c4422201c868cd4b7821e22ce3e7e5ffab20af37459012f610f25/mixpanel-5.6.0.tar.gz", hash = "sha256:a6e4f429b6ef8f8c0a27139b871ba573105367ec9ef5b47c26184c150b912f07", size = 62512, upload-time = "2026-12-03T03:38:54.469Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/37/de/1de316b634b0ac5eafab086d6a6bd60b69e3ff7df1634bd3996a772db4f8/mixpanel-4.11.1-py3-none-any.whl", hash = "sha256:130633fb7d65f1fea10a9b6a6d3b8239121f2039ff2280ceb97cb9a73a711f29", size = 10026, upload-time = "2025-08-26T01:17:07.125Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/2d/27fe575ae1f7988615bc256fb01e38f9a35ec6d91121131faee2efd7927c/mixpanel-5.6.0-py3-none-any.whl", hash = "sha256:a00c114881c3de734eed117438d53af45bd2e8e2cb130447770c258c67c31e91", size = 67815, upload-time = "2026-12-03T03:38:53.406Z" },
 ]
 
 [[package]]
