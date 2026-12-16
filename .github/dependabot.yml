@@ -19,3 +19,11 @@ updates:
           - 9.11.1
           - 9.12.0
           - 9.12.4
+      # dbt-redshift (up to 1.11.2) requires redshift-connector<2.2; a newer
+      # connector makes uv fall back to dbt 1.4. Drop this once dbt-redshift
+      # allows it (Datacoves 6.1's dbt image pins dbt-redshift==1.11.2).
+      - dependency-name: redshift-connector
+        versions:
+          - ">=2.2"
+      # ruff is pinned to the Datacoves repo's version, and moves with it.
+      - dependency-name: ruff
